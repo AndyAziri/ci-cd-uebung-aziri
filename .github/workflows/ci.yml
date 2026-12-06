@@ -98,3 +98,57 @@ jobs:
           name: docker-image-${{ env.SHORT_SHA }}
           path: docker-image-${{ env.SHORT_SHA }}.tar
           retention-days: 7
+
+  trivy-scan:
+    name: Trivy image scan
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docker-image-*
+          merge-multiple: true
+
+      - name: Install Trivy
+        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin v0.77.0
+
+      - name: Generate Trivy JSON report
+        run: trivy image --scanners vuln --input docker-image-*.tar --format json --output trivy-report.json
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-report
+          path: trivy-report.json
+
+      - name: Trivy quality gate (HIGH/CRITICAL, fixable only)
+        run: trivy image --scanners vuln --input docker-image-*.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+  grype-scan:
+    name: Grype image scan
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docker-image-*
+          merge-multiple: true
+
+      - name: Install Grype
+        run: curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sudo sh -s -- -b /usr/local/bin v0.122.1
+
+      - name: Generate Grype JSON report
+        run: grype -q docker-archive:$(ls docker-image-*.tar) -o json > grype-report.json
+
+      - name: Upload Grype report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-report
+          path: grype-report.json
+
+      - name: Grype quality gate (high or worse, fixable only)
+        run: grype -q docker-archive:$(ls docker-image-*.tar) --fail-on high --only-fixed
