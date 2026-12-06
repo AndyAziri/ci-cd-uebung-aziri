@@ -98,3 +98,62 @@ jobs:
           name: docker-image-${{ env.SHORT_SHA }}
           path: docker-image-${{ env.SHORT_SHA }}.tar
           retention-days: 7
+
+  trivy-scan:
+    name: Trivy image scan
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docker-image-*
+          merge-multiple: true
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+
+      - name: Generate Trivy JSON report
+        run: trivy image --scanners vuln --input docker-image-*.tar --format json --output trivy-report.json
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-report
+          path: trivy-report.json
+
+      - name: Trivy quality gate (HIGH/CRITICAL, fixable only)
+        run: trivy image --scanners vuln --input docker-image-*.tar --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+  grype-scan:
+    name: Grype image scan
+    needs: docker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8
+        with:
+          pattern: docker-image-*
+          merge-multiple: true
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1
+
+      - name: Generate Grype JSON report
+        run: ${{ steps.grype.outputs.cmd }} -q docker-archive:$(ls docker-image-*.tar) -o json > grype-report.json
+
+      - name: Upload Grype report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-report
+          path: grype-report.json
+
+      - name: Grype quality gate (high or worse, fixable only)
+        run: ${{ steps.grype.outputs.cmd }} -q docker-archive:$(ls docker-image-*.tar) --fail-on high --only-fixed
