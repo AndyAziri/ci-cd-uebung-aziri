@@ -111,7 +111,9 @@ jobs:
           merge-multiple: true
 
       - name: Install Trivy
-        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin v0.77.0
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
 
       - name: Generate Trivy JSON report
         run: trivy image --scanners vuln --input docker-image-*.tar --format json --output trivy-report.json
@@ -138,10 +140,13 @@ jobs:
           merge-multiple: true
 
       - name: Install Grype
-        run: curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sudo sh -s -- -b /usr/local/bin v0.122.1
+        id: grype
+        uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1
 
       - name: Generate Grype JSON report
-        run: grype -q docker-archive:$(ls docker-image-*.tar) -o json > grype-report.json
+        run: ${{ steps.grype.outputs.cmd }} -q docker-archive:$(ls docker-image-*.tar) -o json > grype-report.json
 
       - name: Upload Grype report
         if: always()
@@ -151,4 +156,4 @@ jobs:
           path: grype-report.json
 
       - name: Grype quality gate (high or worse, fixable only)
-        run: grype -q docker-archive:$(ls docker-image-*.tar) --fail-on high --only-fixed
+        run: ${{ steps.grype.outputs.cmd }} -q docker-archive:$(ls docker-image-*.tar) --fail-on high --only-fixed
